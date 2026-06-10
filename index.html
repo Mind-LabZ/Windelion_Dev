@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Windelion</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: #080f1a;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    }
+
+    #unity-canvas {
+      position: absolute;
+      width: 100%; height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    /* ── Loading overlay ── */
+    #loading-cover {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(160deg, #080f1a 0%, #0b1e32 60%, #0f1f2e 100%);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      transition: opacity 0.7s ease;
+    }
+    #loading-cover.fade-out { opacity: 0; pointer-events: none; }
+
+    .loader-content {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .game-title {
+      color: #edeae3;
+      font-size: clamp(2.2rem, 5.5vw, 3.8rem);
+      font-weight: 200;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      margin-bottom: 0.4rem;
+    }
+    .game-subtitle {
+      color: rgba(180,195,210,0.4);
+      font-size: 0.7rem;
+      letter-spacing: 0.45em;
+      text-transform: uppercase;
+      margin-bottom: 3rem;
+    }
+    .progress-track {
+      width: min(300px, 55vw);
+      height: 1.5px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 1px;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #4e9e70, #9dcfb5);
+      border-radius: 1px;
+      transition: width 0.25s ease;
+      box-shadow: 0 0 10px rgba(78,158,112,0.55);
+    }
+    .progress-pct {
+      color: rgba(180,195,210,0.3);
+      font-size: 0.6rem;
+      letter-spacing: 0.25em;
+      text-align: center;
+      margin-top: 1rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .seed {
+      position: absolute;
+      bottom: -60px;
+      animation: seed-rise linear infinite;
+      will-change: transform, opacity;
+    }
+    @keyframes seed-rise {
+      0%   { transform: translateY(0) translateX(0);                              opacity: 0; }
+      7%   { opacity: 1; }
+      90%  { opacity: 0.6; }
+      100% { transform: translateY(calc(-100vh - 100px)) translateX(var(--drift)); opacity: 0; }
+    }
+
+    /* ── Panel toggle button ── */
+    #panel-btn {
+      display: none;
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 60;
+      width: 36px;
+      height: 36px;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px;
+      background: rgba(8,15,26,0.85);
+      color: rgba(200,215,225,0.7);
+      font-size: 1rem;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: background 0.2s, color 0.2s;
+      line-height: 1;
+    }
+    #panel-btn:hover { background: rgba(78,158,112,0.25); color: #9dcfb5; }
+
+    /* ── Controls panel ── */
+    #controls-panel {
+      display: none;
+      position: fixed;
+      top: 0; right: 0;
+      width: 340px;
+      height: 100%;
+      background: rgba(7,13,22,0.96);
+      border-left: 1px solid rgba(255,255,255,0.06);
+      backdrop-filter: blur(10px);
+      transform: translateX(100%);
+      transition: transform 0.28s cubic-bezier(0.4,0,0.2,1);
+      z-index: 50;
+      display: none;
+      flex-direction: column;
+    }
+    #controls-panel.open { transform: translateX(0); }
+
+    #panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 14px 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+      flex-shrink: 0;
+    }
+    #panel-header span {
+      color: rgba(200,215,225,0.5);
+      font-size: 0.6rem;
+      letter-spacing: 0.35em;
+      text-transform: uppercase;
+    }
+    #panel-close {
+      background: none;
+      border: none;
+      color: rgba(200,215,225,0.4);
+      font-size: 1.1rem;
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px 4px;
+    }
+    #panel-close:hover { color: #9dcfb5; }
+
+    #panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 0 16px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.1) transparent;
+    }
+    #panel-body::-webkit-scrollbar { width: 4px; }
+    #panel-body::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+    /* ── Section ── */
+    .ctrl-section { margin-bottom: 4px; }
+
+    .ctrl-section-title {
+      padding: 8px 14px 6px;
+      color: rgba(90,171,128,0.8);
+      font-size: 0.58rem;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+    }
+
+    /* ── Toggle (checkbox) ── */
+    .ctrl-toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .ctrl-toggle-row input[type="checkbox"] { display: none; }
+
+    .toggle-track {
+      width: 30px; height: 15px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 8px;
+      position: relative;
+      flex-shrink: 0;
+      transition: background 0.2s;
+    }
+    .toggle-thumb {
+      width: 11px; height: 11px;
+      background: rgba(255,255,255,0.5);
+      border-radius: 50%;
+      position: absolute;
+      top: 2px; left: 2px;
+      transition: transform 0.2s, background 0.2s;
+    }
+    input[type="checkbox"]:checked + .toggle-track { background: rgba(78,158,112,0.7); }
+    input[type="checkbox"]:checked + .toggle-track > .toggle-thumb {
+      transform: translateX(15px);
+      background: #9dcfb5;
+    }
+    .toggle-label {
+      color: rgba(185,200,215,0.65);
+      font-size: 0.68rem;
+      letter-spacing: 0.05em;
+    }
+
+    /* ── Slider row ── */
+    .ctrl-slider-row {
+      padding: 5px 14px 3px;
+    }
+    .ctrl-slider-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 5px;
+    }
+    .ctrl-slider-label {
+      color: rgba(185,200,215,0.6);
+      font-size: 0.67rem;
+      letter-spacing: 0.04em;
+    }
+    .ctrl-slider-value {
+      color: rgba(157,207,181,0.85);
+      font-size: 0.65rem;
+      font-variant-numeric: tabular-nums;
+      min-width: 36px;
+      text-align: right;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 2px;
+      background: rgba(255,255,255,0.1);
+      outline: none;
+      border-radius: 2px;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 11px; height: 11px;
+      background: #5aab80;
+      border-radius: 50%;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.15s;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      background: #9dcfb5;
+      transform: scale(1.2);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 11px; height: 11px;
+      background: #5aab80;
+      border-radius: 50%;
+      cursor: pointer;
+      border: none;
+    }
+
+    /* ── Reset button ── */
+    #panel-footer {
+      padding: 12px 14px;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #copy-btn, #reset-btn {
+      width: 100%;
+      padding: 8px;
+      background: rgba(78,158,112,0.12);
+      border: 1px solid rgba(78,158,112,0.25);
+      border-radius: 6px;
+      color: rgba(157,207,181,0.8);
+      font-size: 0.65rem;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    #copy-btn:hover, #reset-btn:hover { background: rgba(78,158,112,0.25); }
+  </style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="loading-cover">
+  <div class="loader-content">
+    <h1 class="game-title">Windelion</h1>
+    <p class="game-subtitle">Physics Prototype</p>
+    <div class="progress-track">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+    <p class="progress-pct" id="progress-pct">0%</p>
+  </div>
+</div>
+
+<canvas id="unity-canvas" tabindex="-1"></canvas>
+
+<!-- Panel toggle -->
+<button id="panel-btn" title="Physics Controls">⚙</button>
+
+<!-- Controls panel -->
+<aside id="controls-panel">
+  <div id="panel-header">
+    <span>Physics Controls</span>
+    <button id="panel-close">✕</button>
+  </div>
+  <div id="panel-body"></div>
+  <div id="panel-footer">
+    <button id="copy-btn">⧉ Copy Settings</button>
+    <button id="reset-btn">↺ Reset All</button>
+  </div>
+</aside>
+
+<script>
+/* ── Parameter definitions ──────────────────────────────────────────────────
+   Each slider sends:  unityGame.SendMessage('DandelionTweaker', method, value)
+   Toggles send value as int: 1 = true, 0 = false
+   Defaults should match Unity's Inspector values.
+──────────────────────────────────────────────────────────────────────────── */
+var CONTROLS = [
+  { title: 'BODIES', items: [
+    { type: 'toggle', label: 'Infinite Stamina',    method:  'SetInfiniteStamina',                                                     def: false },
+    { type: 'toggle', label: 'Rigidbodies Enabled', methods: ['SetTopSimulated', 'SetTopRightSimulated', 'SetBottomSimulated'],         def: true  },
+  ]},
+  { title: 'TOP BODY LEFT (Pappus)', items: [
+    { type: 'slider', label: 'Mass',                  method: 'SetTopMass',                  min: 0.05, max: 5,    step: 0.05,  def: 0.25 },
+    { type: 'slider', label: 'Linear Damping',        method: 'SetTopLinearDamping',          min: 0,    max: 3,    step: 0.01,  def: 0.10 },
+    { type: 'slider', label: 'Angular Damping',       method: 'SetTopAngularDamping',         min: 0,    max: 3,    step: 0.01,  def: 0.25 },
+    { type: 'slider', label: 'Gravity Scale',         method: 'SetTopGravityScale',           min: -0.5, max: 0.5,  step: 0.005, def: 0.01 },
+    { type: 'slider', label: 'Up Force',              method: 'SetTopUpForce',                min: 0,    max: 15,   step: 0.1,   def: 0.6  },
+    { type: 'slider', label: 'Wind Current Response', method: 'SetTopCurrentEffectiveness',   min: 0,    max: 5,    step: 0.05,  def: 1.0  },
+    { type: 'slider', label: 'Wind Impulse Response', method: 'SetTopImpulseEffectiveness',   min: 0,    max: 5,    step: 0.05,  def: 1.0  },
+  ]},
+  { title: 'TOP BODY RIGHT (Pappus)', items: [
+    { type: 'slider', label: 'Mass',                  method: 'SetTopRightMass',              min: 0.05, max: 5,    step: 0.05,  def: 0.25 },
+    { type: 'slider', label: 'Linear Damping',        method: 'SetTopRightLinearDamping',     min: 0,    max: 3,    step: 0.01,  def: 0.10 },
+    { type: 'slider', label: 'Angular Damping',       method: 'SetTopRightAngularDamping',    min: 0,    max: 3,    step: 0.01,  def: 0.25 },
+    { type: 'slider', label: 'Gravity Scale',         method: 'SetTopRightGravityScale',      min: -0.5, max: 0.5,  step: 0.005, def: 0.01 },
+    { type: 'slider', label: 'Up Force',              method: 'SetTopRightUpForce',           min: 0,    max: 15,   step: 0.1,   def: 0.6  },
+    { type: 'slider', label: 'Wind Current Response', method: 'SetTopRightCurrentEffectiveness', min: 0, max: 5,    step: 0.05,  def: 1.0  },
+    { type: 'slider', label: 'Wind Impulse Response', method: 'SetTopRightImpulseEffectiveness', min: 0, max: 5,    step: 0.05,  def: 1.0  },
+  ]},
+  { title: 'BOTTOM BODY (Seed)', items: [
+    { type: 'slider', label: 'Mass',                  method: 'SetBottomMass',                min: 0.5,  max: 25,   step: 0.1,   def: 1.0  },
+    { type: 'slider', label: 'Linear Damping',        method: 'SetBottomLinearDamping',       min: 0,    max: 3,    step: 0.01,  def: 0.10 },
+    { type: 'slider', label: 'Angular Damping',       method: 'SetBottomAngularDamping',      min: 0,    max: 3,    step: 0.01,  def: 0.50 },
+    { type: 'slider', label: 'Gravity Scale',         method: 'SetBottomGravityScale',        min: 0,    max: 3,    step: 0.01,  def: 0.20 },
+  ]},
+  { title: 'WIND CURRENT (Long Swipe)', items: [
+    { type: 'slider', label: 'Min Strength',          method: 'SetCurrentMinStrength',        min: 1,    max: 100,  step: 0.5,   def: 25   },
+    { type: 'slider', label: 'Max Strength',          method: 'SetCurrentMaxStrength',        min: 1,    max: 100,  step: 0.5,   def: 30   },
+    { type: 'slider', label: 'Strength Gain',         method: 'SetCurrentStrengthGain',       min: 0,    max: 60,   step: 0.5,   def: 15   },
+    { type: 'slider', label: 'Width',                 method: 'SetCurrentWidth',              min: 0.5,  max: 20,   step: 0.5,   def: 10   },
+    { type: 'slider', label: 'Start Width',           method: 'SetCurrentStartWidth',         min: 0.5,  max: 20,   step: 0.5,   def: 10   },
+    { type: 'slider', label: 'End Width',             method: 'SetCurrentEndWidth',           min: 0.5,  max: 20,   step: 0.5,   def: 5    },
+    { type: 'slider', label: 'Uptime (s)',            method: 'SetCurrentUptime',             min: 0.5,  max: 20,   step: 0.5,   def: 5    },
+    { type: 'slider', label: 'Acceleration',          method: 'SetCurrentAcceleration',       min: 0,    max: 20,   step: 0.1,   def: 1    },
+    { type: 'slider', label: 'Stamina Cost',          method: 'SetCurrentStaminaCost',        min: 0,    max: 30,   step: 0.5,   def: 1    },
+  ]},
+  { title: 'WIND IMPULSE (Quick Swipe)', items: [
+    { type: 'slider', label: 'Radius',                method: 'SetImpulseRadius',             min: 1,    max: 60,   step: 0.5,   def: 7.5  },
+    { type: 'slider', label: 'Strength',              method: 'SetImpulseStrength',           min: 1,    max: 60,   step: 0.5,   def: 15   },
+    { type: 'slider', label: 'Visuals Duration (s)',  method: 'SetImpulseVisualsDuration',    min: 0,    max: 5,    step: 0.1,   def: 1    },
+    { type: 'slider', label: 'Stamina Cost',          method: 'SetImpulseStaminaCost',        min: 0,    max: 100,  step: 1,     def: 20   },
+  ]},
+  { title: 'SWIPE INPUT', items: [
+    { type: 'slider', label: 'Min Swipe Distance',    method: 'SetSwipeThreshold',            min: 0.01, max: 3,    step: 0.01,  def: 0.1  },
+    { type: 'slider', label: 'Impulse Max Duration',  method: 'SetImpulseThreshold',          min: 0.05, max: 2,    step: 0.05,  def: 0.2  },
+    { type: 'slider', label: 'Cooldown (s)',          method: 'SetCooldown',                  min: 0,    max: 30,   step: 0.5,   def: 0    },
+  ]},
+  { title: 'STAMINA', items: [
+    { type: 'slider', label: 'Max Stamina',           method: 'SetMaxStamina',                min: 10,   max: 1000, step: 5,     def: 500  },
+    { type: 'slider', label: 'Refill Rate /s',        method: 'SetRefillRate',                min: 0,    max: 50,   step: 0.5,   def: 10   },
+    { type: 'slider', label: 'Refill Delay (s)',      method: 'SetRefillDelay',               min: 0,    max: 5,    step: 0.1,   def: 1    },
+    { type: 'slider', label: 'Empty Penalty (s)',     method: 'SetFullRefillDelay',           min: 0,    max: 15,   step: 0.5,   def: 2    },
+  ]},
+];
+
+/* ── Format value for display based on step ── */
+function fmt(v, step) {
+  if (!step || step >= 1) return Math.round(v).toString();
+  var d = Math.max(0, Math.ceil(-Math.log10(step)));
+  return parseFloat(v).toFixed(Math.min(d, 3));
+}
+
+/* ── Build panel DOM ── */
+var allControls = []; // { el, cfg } for reset
+
+(function buildPanel() {
+  var body = document.getElementById('panel-body');
+
+  CONTROLS.forEach(function(section) {
+    var sec = document.createElement('div');
+    sec.className = 'ctrl-section';
+
+    var title = document.createElement('div');
+    title.className = 'ctrl-section-title';
+    title.textContent = section.title;
+    sec.appendChild(title);
+
+    section.items.forEach(function(cfg) {
+      if (cfg.type === 'toggle') {
+        var row = document.createElement('label');
+        row.className = 'ctrl-toggle-row';
+
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = cfg.def;
+
+        var track = document.createElement('span');
+        track.className = 'toggle-track';
+        var thumb = document.createElement('span');
+        thumb.className = 'toggle-thumb';
+        track.appendChild(thumb);
+
+        var lbl = document.createElement('span');
+        lbl.className = 'toggle-label';
+        lbl.textContent = cfg.label;
+
+        row.appendChild(cb);
+        row.appendChild(track);
+        row.appendChild(lbl);
+        sec.appendChild(row);
+
+        cb.addEventListener('change', function() {
+          var v = cb.checked ? 1 : 0;
+          (cfg.methods || [cfg.method]).forEach(function(m) { send(m, v); });
+        });
+        allControls.push({ el: cb, cfg: cfg, section: section.title });
+
+      } else {
+        var row = document.createElement('div');
+        row.className = 'ctrl-slider-row';
+
+        var meta = document.createElement('div');
+        meta.className = 'ctrl-slider-meta';
+
+        var lbl = document.createElement('span');
+        lbl.className = 'ctrl-slider-label';
+        lbl.textContent = cfg.label;
+
+        var val = document.createElement('span');
+        val.className = 'ctrl-slider-value';
+        val.textContent = fmt(cfg.def, cfg.step);
+
+        meta.appendChild(lbl);
+        meta.appendChild(val);
+
+        var slider = document.createElement('input');
+        slider.type  = 'range';
+        slider.min   = cfg.min;
+        slider.max   = cfg.max;
+        slider.step  = cfg.step;
+        slider.value = cfg.def;
+
+        slider.addEventListener('input', function() {
+          var v = parseFloat(slider.value);
+          val.textContent = fmt(v, cfg.step);
+          send(cfg.method, v);
+        });
+
+        row.appendChild(meta);
+        row.appendChild(slider);
+        sec.appendChild(row);
+
+        allControls.push({ el: slider, cfg: cfg, section: section.title });
+      }
+    });
+
+    body.appendChild(sec);
+  });
+})();
+
+/* ── Panel open/close ── */
+var panel    = document.getElementById('controls-panel');
+var panelBtn = document.getElementById('panel-btn');
+
+function closePanel() { panel.classList.remove('open'); }
+function openPanel()  { panel.classList.add('open');    }
+
+document.getElementById('panel-btn').addEventListener('click', function() {
+  panel.classList.contains('open') ? closePanel() : openPanel();
+});
+document.getElementById('panel-close').addEventListener('click', closePanel);
+
+/* ── Reset all ── */
+document.getElementById('reset-btn').addEventListener('click', function() {
+  allControls.forEach(function(ctrl) {
+    var cfg = ctrl.cfg;
+    if (cfg.type === 'toggle') {
+      ctrl.el.checked = cfg.def;
+      var v = cfg.def ? 1 : 0;
+      (cfg.methods || [cfg.method]).forEach(function(m) { send(m, v); });
+    } else {
+      ctrl.el.value = cfg.def;
+      ctrl.el.previousElementSibling
+           .querySelector('.ctrl-slider-value').textContent = fmt(cfg.def, cfg.step);
+      send(cfg.method, cfg.def);
+    }
+  });
+});
+
+/* ── Copy settings to clipboard ── */
+document.getElementById('copy-btn').addEventListener('click', function() {
+  var lines = [];
+  var lastSection = null;
+
+  allControls.forEach(function(ctrl) {
+    if (ctrl.section !== lastSection) {
+      if (lastSection !== null) lines.push('');
+      lines.push(ctrl.section);
+      lastSection = ctrl.section;
+    }
+    var value = ctrl.cfg.type === 'toggle'
+      ? (ctrl.el.checked ? 'true' : 'false')
+      : fmt(parseFloat(ctrl.el.value), ctrl.cfg.step);
+    lines.push('  ' + ctrl.cfg.label + ': ' + value);
+  });
+
+  var text = lines.join('\n');
+  var btn = document.getElementById('copy-btn');
+
+  function showCopied() {
+    var original = btn.textContent;
+    btn.textContent = '✓ Copied!';
+    setTimeout(function() { btn.textContent = original; }, 1500);
+  }
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(showCopied).catch(function(e) {
+      console.error('[Tweaker] Clipboard write failed:', e);
+    });
+    return;
+  }
+
+  // Fallback for non-secure contexts (plain http://) where Clipboard API is unavailable
+  var textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  try {
+    document.execCommand('copy');
+    showCopied();
+  } catch (e) {
+    console.error('[Tweaker] Clipboard write failed:', e);
+  }
+  document.body.removeChild(textarea);
+});
+
+/* ── Unity bridge ── */
+var unityGame = null;
+
+function send(method, value) {
+  if (!unityGame) { console.warn('[Tweaker] Unity not ready'); return; }
+  try {
+    console.log('[Tweaker]', method, value);
+    unityGame.SendMessage('DandelionTweaker', method, value);
+  } catch(e) {
+    console.error('[Tweaker] SendMessage failed:', e);
+  }
+}
+
+/* ── Seed animation ── */
+(function spawnSeeds() {
+  var cover = document.getElementById('loading-cover');
+  var svgInner = [
+    '<line x1="10" y1="40" x2="10" y2="22" stroke="white" stroke-width="1.1" stroke-opacity="0.55"/>',
+    '<circle cx="10" cy="21" r="2" fill="white" fill-opacity="0.9"/>',
+    '<line x1="10" y1="21" x2="10" y2="5"   stroke="white" stroke-width="0.75" stroke-opacity="0.5"/>',
+    '<line x1="10" y1="21" x2="2"  y2="10"  stroke="white" stroke-width="0.75" stroke-opacity="0.5"/>',
+    '<line x1="10" y1="21" x2="18" y2="10"  stroke="white" stroke-width="0.75" stroke-opacity="0.5"/>',
+    '<line x1="10" y1="21" x2="0"  y2="16"  stroke="white" stroke-width="0.75" stroke-opacity="0.5"/>',
+    '<line x1="10" y1="21" x2="20" y2="16"  stroke="white" stroke-width="0.75" stroke-opacity="0.5"/>',
+    '<circle cx="10"   cy="4"    r="1.1" fill="white" fill-opacity="0.55"/>',
+    '<circle cx="1.5"  cy="9.5"  r="1.1" fill="white" fill-opacity="0.55"/>',
+    '<circle cx="18.5" cy="9.5"  r="1.1" fill="white" fill-opacity="0.55"/>',
+    '<circle cx="-0.5" cy="15.5" r="1.1" fill="white" fill-opacity="0.55"/>',
+    '<circle cx="20.5" cy="15.5" r="1.1" fill="white" fill-opacity="0.55"/>',
+  ].join('');
+
+  for (var i = 0; i < 8; i++) {
+    var el = document.createElement('div');
+    el.className = 'seed';
+    var left  = 4  + Math.random() * 92;
+    var dur   = 10 + Math.random() * 9;
+    var delay = -(Math.random() * dur);
+    var drift = (Math.random() - 0.5) * 110;
+    var scale = 0.6 + Math.random() * 0.8;
+    el.style.left = left + '%';
+    el.style.setProperty('--drift', drift + 'px');
+    el.style.animationDuration = dur + 's';
+    el.style.animationDelay   = delay + 's';
+    el.innerHTML =
+      '<svg width="20" height="42" viewBox="0 0 20 42" xmlns="http://www.w3.org/2000/svg"' +
+      ' style="transform:scale(' + scale.toFixed(2) + ');transform-origin:bottom center">' +
+      svgInner + '</svg>';
+    cover.appendChild(el);
+  }
+})();
+
+/* ── Unity loader ── */
+var buildUrl  = "Build";
+var loaderUrl = buildUrl + "/WindelionBuild.loader.js";
+
+var config = {
+  dataUrl:      buildUrl + "/WindelionBuild.data",
+  frameworkUrl: buildUrl + "/WindelionBuild.framework.js",
+  codeUrl:      buildUrl + "/WindelionBuild.wasm",
+  streamingAssetsUrl: "StreamingAssets",
+  companyName:    "MindLabZ",
+  productName:    "Windelion",
+  productVersion: "0.1.0",
+};
+
+var canvas      = document.getElementById("unity-canvas");
+var progressBar = document.getElementById("progress-bar");
+var progressPct = document.getElementById("progress-pct");
+var cover       = document.getElementById("loading-cover");
+
+var script = document.createElement("script");
+script.src = loaderUrl;
+script.onload = function() {
+  createUnityInstance(canvas, config, function(progress) {
+    var pct = Math.round(progress * 100);
+    progressBar.style.width = pct + "%";
+    progressPct.textContent = pct + "%";
+  }).then(function(instance) {
+    unityGame = instance;
+
+    // Reveal panel UI
+    panelBtn.style.display     = 'flex';
+    panelBtn.style.alignItems  = 'center';
+    panelBtn.style.justifyContent = 'center';
+    panel.style.display        = 'flex';
+
+    // Fade loading screen
+    cover.classList.add('fade-out');
+    setTimeout(function() { cover.style.display = 'none'; }, 750);
+  }).catch(function(msg) {
+    alert(msg);
+  });
+};
+document.body.appendChild(script);
+</script>
+</body>
+</html>
